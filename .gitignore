@@ -224,3 +224,6 @@ __marimo__/
 
 # Editor
 .vscode/
+
+# Local check script
+src/corpus_stats.py

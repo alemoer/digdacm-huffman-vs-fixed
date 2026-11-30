@@ -1,6 +1,6 @@
-# Handoff notes (Angeline)
+# Handoff notes (Angeline, updated by Melanie)
 
-Read this before you start coding. It covers what is already done and how to call my functions.
+Read this before you start coding. It covers what is already done and how to call each function.
 
 Workflow: each person edits only their own files, and runs `git pull` before starting.
 
@@ -10,6 +10,7 @@ Done and tested:
 - `data/corpus.txt`
 - `src/baseline.py` (`ascii_encode`, `ascii_decode`)
 - `src/protection.py` (`protect`, `unprotect`)
+- `src/source_coder.py` (Huffman codebook, `encodeSource`, `decodeSource`, resync markers)
 
 Corpus numbers (use these in the report, not the proposal's 70 to 90 distinct characters):
 - 4,010 characters
@@ -17,9 +18,9 @@ Corpus numbers (use these in the report, not the proposal's 70 to 90 distinct ch
 - H = 4.4492 bits/char
 - 9 newlines, one paragraph per line. Plain ASCII, with LF line endings (set by `.gitattributes`).
 
-Still mine, not started yet: `bookkeeping.py` (starts when Melanie's codebook is ready) and `README.md`.
+Still to do: `channel.py`, Monte Carlo runner, BER validation, `metrics.py`, `pipeline.py`, `run_all.py` (Neo); `bookkeeping.py`, methodology write-up, `README.md` (Angeline); final check and ZIP (Melanie).
 
-To check my files, run `python src/baseline.py` and `python src/protection.py`. Both print a "passed" message.
+To check the finished files, run `python src/baseline.py`, `python src/protection.py` and `python src/source_coder.py`. Each prints a "passed" message.
 
 ## 2. Interface contract (applies to everyone)
 
@@ -29,34 +30,89 @@ To check my files, run `python src/baseline.py` and `python src/protection.py`. 
 - `protect(bits, scheme)` returns `(bits_out, codeRate)`. The code rate is 4/7 for `huffman_hamming` and 1 for the others.
 - `huffman_markers` also uses `codeRate = 1`. Its marker bits count in the compression ratio, not in the code rate, so do not apply 4/7 or any other rate to it.
 - `unprotect(bits, scheme, n_bits=None)` takes an optional original length. For Hamming it cuts the result to `n_bits`. For the other schemes it returns the bits unchanged and ignores `n_bits`.
+- `encodeSource(text, scheme, N=32)` returns a bit array. `decodeSource(bits, scheme, N=32)` returns a string. Always pass the same `N` to both. `N` is ignored by every scheme except `huffman_markers`.
 
-If any of this does not work for how you are building your part, tell me before you start coding.
+If any of this does not work for how you are building your part, tell the owner before you start coding.
 
-## 3. Neo (`channel.py`, `pipeline.py`)
+## 3. Neo (`channel.py`, `metrics.py`, `pipeline.py`)
+
+Call order for one run:
+
+```python
+tx = encodeSource(text, scheme, N)          # N = 32
+n_bits = len(tx)                            # save BEFORE protect
+coded, rate = protect(tx, scheme)
+rx = channel(coded, ebn0_db, rate, seed)
+rx = unprotect(rx, scheme, n_bits)          # pass n_bits
+out = decodeSource(rx, scheme, N)
+cr = 8 * len(text) / n_bits                 # compression ratio; marker bits are already in n_bits
+```
 
 - Use the `codeRate` that `protect` returns in the noise variance: sigma^2 = 1 / (2 * codeRate * Eb/N0). Eb/N0 here is the linear value, 10^(dB/10). This assumes the symbols are +1 and -1, so the symbol energy is 1.
 - The BER validation uses random bits with `codeRate = 1`.
 - BPSK mapping: 0 becomes -1 and 1 becomes +1. Hard decision at 0. Convert the output back to `uint8` 0/1.
 - Use a seeded generator for each run (seed 42) so results can be reproduced.
 - In `pipeline.py`, save `len(bits)` before calling `protect`, and pass it to `unprotect` as `n_bits`. If you skip this, the Huffman decoder gets up to 3 extra zero bits at the end.
+- The decoded text can have a different length from the original (lost or extra characters). `metrics` must handle this. Edit distance already does.
+- In `huffman_markers`, a damaged frame that decodes short is filled with the character `"\x00"` (`PAD_CHAR` in `source_coder.py`). It never appears in the corpus, so `metrics` counts it as an error. Do not write the raw received text to a CSV or print it to a terminal. Write counts and rates instead.
 
-## 4. Melanie (`source_coder.py`)
+## 4. Melanie (`source_coder.py`): how it works
 
-- For the `ascii` scheme, call `ascii_encode` and `ascii_decode` from `baseline.py`.
-- `decodeSource` must never crash on a damaged stream (invalid codes, or a codeword cut off at the end). `ascii_decode` follows the same rule.
-- Read the corpus in text mode: `open(path, encoding="ascii")`. Do not use binary mode.
+- For the `ascii` scheme, it calls `ascii_encode` and `ascii_decode` from `baseline.py`.
 - `huffman_hamming` is plain Huffman inside `encodeSource` and `decodeSource`. Hamming is added only by `protect` and removed by `unprotect`.
+- The codebook is built once from `data/corpus.txt`, read in text mode with `encoding="ascii"`. Heap key is (frequency, smallest character code in the subtree), and the first node popped gets bit 0. On the corpus: L = 4.4970 bits/char, so H <= L < H + 1.
+- `encodeSource` raises a `ValueError` on a character that is not in the codebook (for example `$`, or the capital `B`, which the corpus does not contain). `ascii` raises on non-ASCII text.
+- `decodeSource` never crashes on a damaged stream. A codeword cut off at the end is dropped.
+
+Marker format (`huffman_markers`):
+
+```
+FLAG | frame 1 | FLAG | frame 2 | ... | FLAG | frame F | FLAG
+```
+
+- Frame = 32 characters, flag = `01111110`. Flags are shared between frames, and the stream starts and ends with a flag, so F frames cost (F + 1) x 8 flag bits. For the corpus: 126 frames, 127 flags, 1,016 flag bits.
+- Bit stuffing: a 0 is inserted after every five consecutive 1s in the frame bits (362 extra bits on the corpus), and removed by the receiver.
+- The receiver cuts the stream at each flag and decodes each frame separately.
+- Decided: every frame except the last is padded with `"\x00"` or truncated to exactly N characters, so a damaged frame cannot shift the frames after it. The last frame is only truncated, never padded, because 4,010 is not a multiple of 32 and the decoder is not told the text length. This is final, so no extra length argument is needed.
+- Known limit: the markers carry no sequence numbers. If a flag is damaged, two frames merge and one frame is lost. If a payload error fakes a flag, one frame splits in two. In both cases the frames after it shift by one position. Test results, flipping every single bit of the corpus stream:
+  - 96.3% of payload flips (17,713 of 18,395) stay inside one frame, and all other frames are exact.
+  - Nearly all flips inside a flag (1,000 of 1,016) lose a whole frame.
+  - Mean edit distance per single flip: 7.4 for `huffman_markers`, 4.7 for plain `huffman` (the Huffman code recovers fast on this corpus). Expect markers to look worse than the proposal predicts. Report whatever the sweep shows.
+
+Compression numbers for `bookkeeping.py` (corpus, 4,010 characters):
+
+| Scheme | Coded bits | Ratio (8 x chars / bits) |
+|---|---|---|
+| ascii | 32,080 | 1.000 |
+| huffman, huffman_hamming | 18,033 | 1.779 |
+| huffman_markers | 19,411 | 1.653 |
+
+The code rate 4/7 is reported separately and is not in these ratios. The best possible ratio is 8 / 4.4492 = 1.798.
 
 ## 5. Environment
 
-Tested on Python 3.15. I have not tested other versions yet.
+**Python version: use 3.12 or newer, or loosen `requirements.txt` (see below).** `numpy 2.5.5` and `scipy 1.18.1` require Python 3.12+. `matplotlib 3.11.2` and `rapidfuzz 3.14.6` need 3.11+. With `numpy>=2.5` in `requirements.txt`, installing on Python 3.11 fails.
 
+Versions tested by Angeline (Python 3.15):
 - numpy 2.5.5
 - scipy 1.18.1
 - matplotlib 3.11.2
 - rapidfuzz 3.14.6
 
-`requirements.txt` lists these versions as minimums. Install with `python -m pip install -r requirements.txt`, and tell me if the install fails.
+`source_coder.py` was also run on Python 3.12.3. It uses only features that exist in Python 3.8 and later, plus NumPy calls that exist in NumPy 1.x and 2.x.
+
+To make the project run on 3.11 as well as 3.15, change `requirements.txt` to:
+
+```pip-requirements
+numpy>=2.0
+scipy>=1.11
+matplotlib>=3.8
+rapidfuzz>=3.0
+```
+
+pip then installs the newest version each Python can use. Install with `python -m pip install -r requirements.txt`.
+
+Reproducibility: the same seed gives the same random numbers only for the same NumPy version. For the final `results.csv` and figures, run the full sweep once, on one machine, and use those files in the report. Do not mix results from different machines.
 
 ## 6. Notes
 
@@ -65,3 +121,4 @@ Tested on Python 3.15. I have not tested other versions yet.
 - Hamming pads the bits with zeros up to a multiple of 4. We assume the message length is known error-free by the receiver (that is what `n_bits` represents).
 - Leftover bits that do not fill a whole byte (ASCII) or a whole 7-bit block (Hamming) are ignored when decoding.
 - Two errors in the same Hamming block are never fixed. The decoder flips a third bit and gives wrong data.
+- The Huffman code has no invalid codewords on the corpus (the code tree is full), so noise never produces an "invalid code". It only produces wrong characters and a cut-off last codeword.

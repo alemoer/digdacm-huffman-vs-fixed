@@ -12,6 +12,10 @@ Done and tested:
 - `src/protection.py` (`protect`, `unprotect`)
 - `src/source_coder.py` (Huffman codebook, `encodeSource`, `decodeSource`, resync markers)
 - `src/bookkeeping.py` (compression table: `python src/bookkeeping.py --csv`)
+- `src/channel.py` (`channel`, BER validation)
+- `src/metrics.py` (`metrics`: CER and `propLen`)
+- `src/pipeline.py` (Monte Carlo runner)
+- `run_all.py`
 
 Corpus numbers (use these in the report, not the proposal's 70 to 90 distinct characters):
 - 4,010 characters
@@ -19,7 +23,7 @@ Corpus numbers (use these in the report, not the proposal's 70 to 90 distinct ch
 - H = 4.4492 bits/char
 - 9 newlines, one paragraph per line. Plain ASCII, with LF line endings (set by `.gitattributes`).
 
-Still to do: `channel.py`, Monte Carlo runner, BER validation, `metrics.py`, `pipeline.py`, `run_all.py` (Neo); `bookkeeping.py`, methodology write-up, `README.md` (Angeline); final check and ZIP (Melanie).
+Still to do: full sweep run for `results.csv` and the figures (Neo); methodology write-up and `README.md` (Angeline); final check and ZIP (Melanie).
 
 To check the finished files, run `python src/baseline.py`, `python src/protection.py` and `python src/source_coder.py`. Each prints a "passed" message.
 

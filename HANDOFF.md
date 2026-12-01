@@ -11,6 +11,7 @@ Done and tested:
 - `src/baseline.py` (`ascii_encode`, `ascii_decode`)
 - `src/protection.py` (`protect`, `unprotect`)
 - `src/source_coder.py` (Huffman codebook, `encodeSource`, `decodeSource`, resync markers)
+- `src/bookkeeping.py` (compression table: `python src/bookkeeping.py --csv`)
 
 Corpus numbers (use these in the report, not the proposal's 70 to 90 distinct characters):
 - 4,010 characters
@@ -122,3 +123,12 @@ Reproducibility: the same seed gives the same random numbers only for the same N
 - Leftover bits that do not fill a whole byte (ASCII) or a whole 7-bit block (Hamming) are ignored when decoding.
 - Two errors in the same Hamming block are never fixed. The decoder flips a third bit and gives wrong data.
 - The Huffman code has no invalid codewords on the corpus (the code tree is full), so noise never produces an "invalid code". It only produces wrong characters and a cut-off last codeword.
+
+## 7. Open points
+
+- For Neo (`metrics.py`)
+    - `propLen` counts only the original characters that were replaced or deleted. Inserted characters are not counted. Example: "abc" becomes "abXc", so CER is 0.33 but `propLen` is 0.
+    - Please write this in the docstring so the report's EPL definition matches the code. If you want to count insertions too, reply and we'll decide together.
+
+- For everyone (`bookkeeping.py` and the results table)
+    - Show the code rate next to the compression ratio in the results table. `huffman_hamming` has the same ratio as plain Huffman because the parity bits are not counted, so without the code rate it looks free.

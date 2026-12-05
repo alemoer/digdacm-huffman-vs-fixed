@@ -23,7 +23,7 @@ Corpus numbers (use these in the report, not the proposal's 70 to 90 distinct ch
 - H = 4.4492 bits/char
 - 9 newlines, one paragraph per line. Plain ASCII, with LF line endings (set by `.gitattributes`).
 
-Still to do: full sweep run for `results.csv` and the figures (Neo); methodology write-up and `README.md` (Angeline); final check and ZIP (Melanie).
+Still to do: single-flip EPL experiment and final `results/` files (Neo); `README.md`, methodology write-up, Abstract and Appendix A (Angeline); report sections and final check and ZIP (Melanie).
 
 To check the finished files, run `python src/baseline.py`, `python src/protection.py` and `python src/source_coder.py`. Each prints a "passed" message.
 
@@ -130,9 +130,19 @@ Reproducibility: the same seed gives the same random numbers only for the same N
 
 ## 7. Open points
 
-- For Neo (`metrics.py`)
+- For Neo (`metrics.py`, `pipeline.py`, results)
     - `propLen` counts only the original characters that were replaced or deleted. Inserted characters are not counted. Example: "abc" becomes "abXc", so CER is 0.33 but `propLen` is 0.
     - Please write this in the docstring so the report's EPL definition matches the code. If you want to count insertions too, reply and we'll decide together.
+    - EPL does not match the report yet. Report Section II-F defines EPL as the source characters corrupted by one flipped channel bit. `epl_per_scheme.png` plots `mean_prop_len`, the total wrong characters in a whole-corpus run (about 1,900 for `ascii` at 0 dB).
+    - Please add a single-flip experiment: flip one random bit of the coded stream (seeded), decode, and take `propLen`. Average over many flips (500 or more per scheme). For `huffman_hamming`, flip the bit before `unprotect`, not after.
+    - Rough values to check against (600 random flips, seed 42): `ascii` 1.00, `huffman` about 3.8, `huffman_hamming` 0.00, `huffman_markers` about 6.3 (worst case 32).
+    - Relabel the current plot "characters in error per run", so it is not called EPL.
+    - Please commit the final `results/results.csv` and the figures once the sweep is final, run once on one machine.
+
+- For Melanie (report)
+    - The sweep shows `huffman_markers` has the highest CER at every Eb/N0, and `huffman_hamming` beats `ascii` only from about 8 dB. This is the opposite of the proposal's prediction. Please report it as measured and explain it (markers add 1,378 bits, a flag error loses a whole frame).
+    - The draft PDF still has template text: Sections III and IV, Acknowledgment, the third-author line, the stray text in reference [3], and blank references [11] and [12].
+    - Sections not yet written: Methodology, Results, Discussion, Conclusion (please confirm who writes each).
 
 - For everyone (`bookkeeping.py` and the results table)
     - Show the code rate next to the compression ratio in the results table. `huffman_hamming` has the same ratio as plain Huffman because the parity bits are not counted, so without the code rate it looks free.

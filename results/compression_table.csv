@@ -1,0 +1,5 @@
+scheme,coded_bits,bits_per_char,ratio,code_rate,transmitted_bits
+ascii,32080,8.000000,1.000000,1,32080
+huffman,18033,4.497007,1.778961,1,18033
+huffman_hamming,18033,4.497007,1.778961,4/7,31563
+huffman_markers,19411,4.840648,1.652671,1,19411

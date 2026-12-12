@@ -17,7 +17,8 @@ def metrics(txText, rxText):
     list
         [CER, propLen], where:
         - CER (float): Levenshtein edit distance divided by len(txText).
-        - propLen (int): Number of original characters in txText that are wrong.
+        - propLen (int): Number of wrong characters in txText (substitutions
+          and deletions of original characters; inserted characters are excluded).
     """
     n_orig = len(txText)
     if n_orig == 0:
@@ -47,13 +48,17 @@ if __name__ == "__main__":
     assert prop == 1, f"Expected propLen=1 for single substitution, got {prop}"
     assert abs(cer - (1 / len(tx))) < 1e-12
 
-    # 3. Frame padded with PAD_CHAR ('\x00') or truncated (length mismatch)
+    # 3. Pure insertion ("abc" -> "abXc") -> CER = 1/3, propLen = 0 (inserted chars excluded)
+    cer_ins, prop_ins = metrics("abc", "abXc")
+    assert abs(cer_ins - (1 / 3)) < 1e-12 and prop_ins == 0, (cer_ins, prop_ins)
+
+    # 4. Frame padded with PAD_CHAR ('\x00') or truncated (length mismatch)
     rx_pad = "Alice" + ("\x00" * 27) + "tired."
     cer_pad, prop_pad = metrics(tx, rx_pad)
     assert 0.0 < cer_pad <= 1.0
     assert prop_pad == 27
 
-    # 4. Completely empty received stream (all characters deleted)
+    # 5. Completely empty received stream (all characters deleted)
     cer_empty, prop_empty = metrics(tx, "")
     assert cer_empty == 1.0 and prop_empty == len(tx)
 

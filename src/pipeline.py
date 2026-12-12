@@ -75,6 +75,127 @@ def zero_noise_test(text=None, N=DEFAULT_N):
     print("Zero-noise test passed for all 4 schemes.")
 
 
+def run_single_flip_epl(
+    text=None,
+    schemes=VALID_SCHEMES,
+    n_flips=600,
+    seed=42,
+    N=DEFAULT_N,
+    save_outputs=True,
+):
+    """Measure true Error Propagation Length (propLen) from isolated single-bit flips.
+
+    Flips 1 random bit in the transmitted channel bitstream (`coded`) per trial
+    across `n_flips` trials (seeded with `seed`) for each scheme.
+    """
+    if text is None:
+        text = corpus_text()
+
+    for s in schemes:
+        _check_scheme(s)
+
+    rng = np.random.default_rng(seed)
+    summary_rows = []
+    per_scheme_props = {}
+
+    for scheme in schemes:
+        tx = encodeSource(text, scheme, N)
+        n_bits = len(tx)
+        coded, _ = protect(tx, scheme)
+        n_channel_bits = len(coded)
+
+        positions = rng.integers(0, n_channel_bits, size=n_flips)
+        prop_lens = np.zeros(n_flips, dtype=np.int64)
+        cers = np.zeros(n_flips, dtype=np.float64)
+
+        for i, pos in enumerate(positions):
+            rx_coded = coded.copy()
+            rx_coded[pos] ^= 1
+            rx_unprotected = unprotect(rx_coded, scheme, n_bits=n_bits)
+            out = decodeSource(rx_unprotected, scheme, N)
+            cer, prop_len = metrics(text, out)
+            cers[i] = cer
+            prop_lens[i] = prop_len
+
+        per_scheme_props[scheme] = prop_lens
+        summary_rows.append({
+            "scheme": scheme,
+            "n_flips": int(n_flips),
+            "n_channel_bits": int(n_channel_bits),
+            "mean_cer": float(np.mean(cers)),
+            "mean_prop_len": float(np.mean(prop_lens)),
+            "std_prop_len": float(np.std(prop_lens)),
+            "median_prop_len": float(np.median(prop_lens)),
+            "p95_prop_len": float(np.percentile(prop_lens, 95)),
+            "max_prop_len": int(np.max(prop_lens)),
+            "zero_error_runs": int(np.count_nonzero(prop_lens == 0)),
+        })
+
+    if save_outputs:
+        results_dir = Path(__file__).resolve().parent.parent / "results"
+        results_dir.mkdir(parents=True, exist_ok=True)
+
+        csv_path = results_dir / "single_flip_epl.csv"
+        fieldnames = list(summary_rows[0].keys())
+        with open(csv_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(summary_rows)
+        print(f"Saved single-flip EPL table to {csv_path}")
+
+        _plot_single_flip_epl(summary_rows, schemes, n_flips, results_dir / "single_flip_epl.png")
+
+    return summary_rows
+
+
+def _plot_single_flip_epl(summary_rows, schemes, n_flips, out_path):
+    """Plot single-bit flip Error Propagation Length (mean, median, 95th percentile)."""
+    labels_map = {
+        "ascii": "ASCII\n(8 bits/char)",
+        "huffman": "Huffman\n(uncoded)",
+        "huffman_hamming": "Huffman +\nHamming(7,4)",
+        "huffman_markers": "Huffman +\nMarkers (N=32)",
+    }
+    names = [labels_map.get(s, s) for s in schemes]
+    by_scheme = {r["scheme"]: r for r in summary_rows}
+
+    means = [by_scheme[s]["mean_prop_len"] for s in schemes]
+    medians = [by_scheme[s]["median_prop_len"] for s in schemes]
+    p95s = [by_scheme[s]["p95_prop_len"] for s in schemes]
+
+    x = np.arange(len(schemes))
+    width = 0.26
+
+    plt.figure(figsize=(8.8, 5.2))
+    b1 = plt.bar(x - width, means, width, label="Mean EPL", color="#1f77b4", edgecolor="black")
+    b2 = plt.bar(x, medians, width, label="Median EPL", color="#2ca02c", edgecolor="black")
+    b3 = plt.bar(x + width, p95s, width, label="95th Percentile EPL", color="#ff7f0e", edgecolor="black")
+
+    for bars in (b1, b2, b3):
+        for bar in bars:
+            h = bar.get_height()
+            plt.text(
+                bar.get_x() + bar.get_width() / 2.0,
+                h + max(max(p95s) * 0.015, 0.5),
+                f"{h:.1f}",
+                ha="center",
+                va="bottom",
+                fontsize=8.5,
+            )
+
+    plt.title(f"Single-Bit Flip Error Propagation Length ({n_flips} random flips/scheme)")
+    plt.xlabel("Coding Scheme")
+    plt.ylabel("Wrong Characters in Original Text (propLen)")
+    plt.xticks(x, names)
+    plt.ylim(0, max(max(p95s), 1.0) * 1.18)
+    plt.grid(True, axis="y", linestyle="--", alpha=0.6)
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(out_path, dpi=150)
+    plt.close()
+    print(f"Saved figure: {out_path}")
+
+
 def run_sweep(
     text=None,
     schemes=VALID_SCHEMES,
@@ -167,7 +288,7 @@ def _plot_cer(summary_rows, schemes, ebn0_list, out_path):
 
 
 def _plot_epl(summary_rows, schemes, ebn0_list, out_path):
-    """Plot 3: Error Propagation Length (EPL / propLen) per scheme vs. Eb/N0."""
+    """Plot 3: Characters in error per run per scheme vs. Eb/N0."""
     plt.figure(figsize=(8.5, 5.2))
     styles = {
         "ascii": ("k-o", "ASCII (8-bit uncoded)"),
@@ -182,9 +303,9 @@ def _plot_epl(summary_rows, schemes, ebn0_list, out_path):
         style, label = styles.get(scheme, ("-o", scheme))
         plt.plot(xs, ys, style, linewidth=1.8, markersize=6, label=label)
 
-    plt.title("Error Propagation Length (EPL) per Scheme vs. $E_b/N_0$")
+    plt.title("Characters in Error per Run vs. $E_b/N_0$")
     plt.xlabel(r"$E_b / N_0$ (dB)")
-    plt.ylabel("Mean Error Propagation Length (wrong characters)")
+    plt.ylabel("Characters in error per run (mean wrong original chars)")
     plt.xticks(ebn0_list)
     plt.grid(True, linestyle="--", alpha=0.6)
     plt.legend()
@@ -256,6 +377,9 @@ if __name__ == "__main__":
         raise SystemExit("Invalid scheme should have raised ValueError")
     except ValueError:
         pass
+
+    epl_rows = run_single_flip_epl(text=corpus, n_flips=600, seed=42, save_outputs=True)
+    print(f"Single-flip EPL experiment completed ({len(epl_rows)} schemes).")
 
     rows = run_sweep(text=corpus, ebn0_db_list=range(0, 10), n_trials=20, base_seed=42, save_outputs=True)
     print(f"Pipeline sweep completed ({len(rows)} rows).")
